@@ -1,0 +1,41 @@
+---
+title: "Caching and offline workflows"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Caching and offline workflows}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+OEDloadR uses request-complete hashed filenames, saved request manifests, and
+JSON metadata sidecars. With `DownloadDir = NULL`, all loaders use a shared
+root selected in this order: `options(OEDloadR.data_dir = ...)`, the
+`OEDLOADR_DATA_DIR` environment variable, then `OEDloadR data` below the
+working directory. An explicit `DownloadDir` always wins.
+
+Every loader accepts `Refresh = "auto"`, `"always"`, or `"never"` and
+`MaxAge`. Automatic defaults are one day for LAUS, seven days for
+current/latest QCEW, 90 days for historical QCEW, and 30 days for the other
+three workbook families.
+
+`Offline = TRUE` is a hard boundary: it accepts a matching valid saved plan or fails with an `oed_offline_cache_miss` condition. It never refreshes a page, metadata endpoint, cookie session, or workbook.
+
+```{r offline, eval=FALSE}
+# First run while connected
+connected <- OED_QCEW_Table(Years = 2025, Geographies = "Oregon")
+
+# Repeat without network access
+offline <- OED_QCEW_Table(
+  Years = 2025,
+  Geographies = "Oregon",
+  Offline = TRUE,
+  MaxRequests = 0
+)
+```
+
+Use `Refresh = "always"` only when a refresh is intended. `Overwrite = TRUE`
+is retained as a compatibility alias and takes precedence over `Refresh`.
+The new workbook is downloaded to a temporary sibling, validated, and then
+installed under a per-destination lock. If refresh fails, OEDloadR returns the
+prior validated workbook with an `oed_stale_cache_used` warning and records
+`stale_cache_used` in the request plan.

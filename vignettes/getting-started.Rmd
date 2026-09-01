@@ -1,0 +1,44 @@
+---
+title: "Getting started with OEDloadR"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with OEDloadR}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+OEDloadR separates acquisition from analysis. Start by previewing a request, then run the same call without `PreviewOnly` when the plan is correct.
+
+```{r preview, eval=FALSE}
+library(OEDloadR)
+
+plan <- OED_QCEW_Table(
+  Years = 2025,
+  Periods = "Annual",
+  Geographies = "Oregon",
+  PreviewOnly = TRUE
+)
+
+qcew <- OED_QCEW_Table(
+  Years = 2025,
+  Periods = "Annual",
+  Geographies = "Oregon"
+)
+```
+
+`OED_LAUS_Table()` returns one row per area and month by default, with `sa_ur`, `sa_lf`, `sa_unemployed`, and `sa_employed`. Set `SeasonalAdjustment = "both"`, `Frequency = "both"`, or `metadata = TRUE` when the wider contract is needed.
+
+```{r laus, eval=FALSE}
+laus <- OED_LAUS_Table(
+  Geographies = c("Oregon", "Multnomah County"),
+  SeasonalAdjustment = "both",
+  metadata = TRUE
+)
+```
+
+Use `OED_Diagnostics()` for acquisition evidence and `OED_Failures()` for an always-tabular failure record.
+

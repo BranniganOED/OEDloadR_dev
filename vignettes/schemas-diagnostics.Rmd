@@ -1,0 +1,55 @@
+---
+title: "Schemas, diagnostics, and failures"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Schemas, diagnostics, and failures}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+LAUS results have class `oed_laus` and remain ordinary tibbles. The compact default begins with `year`, `month`, `area_code`, and `geography`, followed by requested measure columns. Nonpositive unemployment-rate sentinels are missing rather than zero; `OED_Diagnostics(result)$missing_months` reports gaps in the published monthly calendar without imputing values.
+
+QCEW results have class `oed_qcew`. Local, cached, and live modes share geography, period, `date`, ownership/report, industry, metric, and suppression columns. Exact repeated hierarchy aliases are removed, while same-code rows with different published measures remain distinct. `OED_Diagnostics(result)$reconciliation` reports an informational comparison between published all-ownership toplines and ownership components. Use the published topline for topline analysis: annual averaging, rounding, and other source methods mean the components are not a reconstruction recipe and may differ slightly. OEDloadR preserves both rather than forcing an artificial equality. Metadata that cannot be inferred from a local workbook is represented by typed missing values rather than a missing column. Set `KeepDownloadMetadata = TRUE` for workbook paths and published download timestamps.
+
+The default `OED_Data()` Industry Employment Projections result uses a stable
+year-aware schema: `industry`, `industry_level`, `base_year`,
+`projection_year`, `base_year_employment`, `projected_year_employment`,
+`employment_change`, and `percent_change`, followed by source metadata. The
+hierarchy level comes from the indentation published in the workbook and is
+useful for selecting overview or detailed industries.
+
+`OED_IProfile()` combines three workbook tables and identifies every row with
+`profile_table`: `employment_wages`, `occupational_wages`, or
+`occupations_of_employment`. Filter that field before analysis when you need a
+single table family. Its provenance fields are `source_category_key =
+"industry_profile"` and `source_category = "Industry Profile"`.
+`OED_Businesses()` returns one row per published business
+with `trade_name`, `legal_name`, `naics`, `industry_title`, and `ownership`.
+Both loaders reject changed report headers with a typed schema-drift error
+rather than guessing.
+
+Occupations in Demand returns SOC-shaped occupation rows only. Published
+`-s-` values remain `NA` and have adjacent `*_suppressed` logical columns;
+qualified wage bounds retain their separate `*_qualifier` columns.
+
+Occupational Wage Information uses release-stable names rather than embedding
+years in column names. Important fields include `wage_table`, `area_name`,
+`soc_level`, `occupation_code`, `occupation_title`, `employment_year`,
+`employment`, hourly wage percentiles, `mean_hourly_wage`,
+`annual_mean_year`, and `annual_mean_wage`. The `wage_table` field distinguishes
+the selected-geography sheet from the overlapping `all_areas` sheet.
+
+The default failure policy never returns silently incomplete data. With `allow_partial = TRUE`, successful rows are returned with an `oed_partial_result` warning and a structured failure table:
+
+```{r failures, eval=FALSE}
+diagnostics <- OED_Diagnostics(result)
+failures <- OED_Failures(result)
+```
+
+Do not treat suppressed QCEW values as zero. Parsed values remain missing and companion suppression columns identify the published marker.
+
+All `Paths` modes support `PreviewOnly = TRUE`, which returns a local plan with
+`cached`, `missing`, or `invalid` status without parsing. Parsed local results
+carry diagnostics and failures just like acquired results. `OED_Data()`,
+`OED_IProfile()`, and `OED_Businesses()` additionally return this plan when
+`Read = FALSE`.

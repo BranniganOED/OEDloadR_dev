@@ -1,0 +1,40 @@
+template:
+  bootstrap: 5
+
+home:
+  title: OEDloadR
+  description: Trustworthy acquisition and normalization of Oregon QualityInfo data.
+
+navbar:
+  structure:
+    left: [intro, reference, articles, news]
+    right: [search]
+
+reference:
+  - title: Acquire data
+    contents:
+      - OED_LAUS_Table
+      - OED_QCEW_Table
+      - OED_Data
+      - OED_IProfile
+      - OED_Businesses
+  - title: Discover and inspect
+    contents:
+      - OED_LAUS_Options
+      - OED_QCEW_Options
+      - OED_Diagnostics
+      - OED_Failures
+      - OED_NAICS_Availability
+
+articles:
+  - title: Start here
+    navbar: ~
+    contents:
+      - getting-started
+      - schemas-diagnostics
+  - title: Reliable operations
+    contents:
+      - offline-cache
+      - troubleshooting
+      - performance
+      - lifecycle-compatibility
