@@ -1,23 +1,10 @@
 # LAUS workbook schema detection, parsing, normalization, and filtering.
 
-laus_clean_names <- function(x) {
-  cleaned <- x |>
-    as.character() |>
-    stringr::str_squish() |>
-    stringr::str_to_lower() |>
-    stringr::str_replace_all("[^a-z0-9]+", "_") |>
-    stringr::str_replace_all("^_|_$", "")
-
-  blank <- is.na(cleaned) | !nzchar(cleaned)
-  cleaned[blank] <- paste0("blank_", seq_len(sum(blank)))
-  make.unique(cleaned, sep = "_")
-}
-
 laus_find_header_row <- function(raw_mat) {
   if (nrow(raw_mat) == 0 || ncol(raw_mat) == 0) return(NA_integer_)
 
   row_names <- lapply(seq_len(nrow(raw_mat)), function(row_id) {
-    laus_clean_names(raw_mat[row_id, ])
+    oed_clean_names(raw_mat[row_id, ])
   })
   metric_names <- c(
     "unemp_rate", "unemployment_rate", "labor_force", "employed", "unemployed"
@@ -130,7 +117,7 @@ laus_find_wide_header_row <- function(raw_mat) {
     return(NA_integer_)
   }
 
-  first_col <- laus_clean_names(raw_mat[, 1])
+  first_col <- oed_clean_names(raw_mat[, 1])
   hit <- which(first_col == "area")
   if (length(hit) == 0) NA_integer_ else hit[1]
 }
@@ -173,7 +160,7 @@ laus_wide_sheet_metadata <- function(raw_mat, sheet) {
 laus_selected_sheet_metadata <- function(raw_mat, sheet) {
   if (nrow(raw_mat) < 3 || ncol(raw_mat) < 2) return(NULL)
 
-  first_col <- laus_clean_names(raw_mat[, 1])
+  first_col <- oed_clean_names(raw_mat[, 1])
   header_row <- which(first_col == "year")
   if (length(header_row) == 0) return(NULL)
   header_row <- header_row[1]
@@ -421,7 +408,7 @@ laus_read_sheet <- function(path, sheet) {
     drop = FALSE
   ]
   data <- tibble::as_tibble(data_mat, .name_repair = "minimal")
-  names(data) <- laus_clean_names(header[seq_len(last_col)])
+  names(data) <- oed_clean_names(header[seq_len(last_col)])
 
   period_col <- laus_find_column(names(data), c("period", "year", "date"))
   rate_col <- laus_find_column(names(data), c("unemp_rate", "unemployment_rate"))

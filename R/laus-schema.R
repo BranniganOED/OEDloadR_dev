@@ -8,12 +8,12 @@ laus_sheet_is_unadjusted <- function(sheet) {
 }
 
 laus_select_sheets <- function(path,
-                               Sheets = NULL,
-                               SeasonalAdjustment = NULL,
-                               Frequency = NULL) {
+                               sheets = NULL,
+                               seasonal_adjustment = NULL,
+                               frequency = NULL) {
   workbook_sheets <- readxl::excel_sheets(path)
-  if (!is.null(Sheets)) {
-    missing <- setdiff(Sheets, workbook_sheets)
+  if (!is.null(sheets)) {
+    missing <- setdiff(sheets, workbook_sheets)
     if (length(missing) > 0) {
       stop(
         "LAUS sheet(s) not found in ", path, ": ",
@@ -21,12 +21,12 @@ laus_select_sheets <- function(path,
         call. = FALSE
       )
     }
-    return(Sheets)
+    return(sheets)
   }
 
-  if (!is.null(SeasonalAdjustment) && !is.null(Frequency)) {
-    adjustments <- laus_resolve_adjustments(SeasonalAdjustment)
-    frequencies <- laus_resolve_frequencies(Frequency)
+  if (!is.null(seasonal_adjustment) && !is.null(frequency)) {
+    adjustments <- laus_resolve_adjustments(seasonal_adjustment)
+    frequencies <- laus_resolve_frequencies(frequency)
     monthly_sheets <- workbook_sheets[
       stringr::str_detect(workbook_sheets, stringr::regex("^Monthly", ignore_case = TRUE))
     ]
@@ -75,20 +75,20 @@ laus_select_sheets <- function(path,
   if (length(preferred) == 0) workbook_sheets else preferred
 }
 
-laus_area_lookup_table <- function(AreaLookup) {
-  if (is.null(AreaLookup) || nrow(AreaLookup) == 0) {
+laus_area_lookup_table <- function(area_lookup) {
+  if (is.null(area_lookup) || nrow(area_lookup) == 0) {
     return(tibble::tibble(area_key = character(), lookup_area_code = character()))
   }
 
   required <- c("name", "code")
-  if (!all(required %in% names(AreaLookup))) {
+  if (!all(required %in% names(area_lookup))) {
     stop(
       "LAUS area metadata must contain name and code columns.",
       call. = FALSE
     )
   }
 
-  AreaLookup |>
+  area_lookup |>
     dplyr::transmute(
       area_key = laus_live_key(.data$name),
       lookup_area_code = as.character(.data$code)
@@ -96,12 +96,12 @@ laus_area_lookup_table <- function(AreaLookup) {
     dplyr::distinct(dplyr::across(dplyr::all_of("area_key")), .keep_all = TRUE)
 }
 
-laus_attach_area_codes <- function(data, AreaLookup = NULL) {
-  if (nrow(data) == 0 || is.null(AreaLookup)) {
+laus_attach_area_codes <- function(data, area_lookup = NULL) {
+  if (nrow(data) == 0 || is.null(area_lookup)) {
     return(data)
   }
 
-  lookup <- laus_area_lookup_table(AreaLookup)
+  lookup <- laus_area_lookup_table(area_lookup)
 
   data |>
     dplyr::mutate(area_key = laus_live_key(.data$geography)) |>
@@ -113,11 +113,6 @@ laus_attach_area_codes <- function(data, AreaLookup = NULL) {
       )
     ) |>
     dplyr::select(-dplyr::all_of(c("area_key", "lookup_area_code")))
-}
-
-laus_first_numeric <- function(x) {
-  values <- x[!is.na(x)]
-  if (length(values) == 0) NA_real_ else values[1]
 }
 
 laus_mark_missing_sentinels <- function(data) {
@@ -302,14 +297,14 @@ laus_pivot_measures <- function(data) {
   output[order(output$geography, output$date, output$frequency), , drop = FALSE]
 }
 
-laus_resolve_adjustments <- function(SeasonalAdjustment) {
+laus_resolve_adjustments <- function(seasonal_adjustment) {
   aliases <- c(
     sa = "seasonally adjusted",
     seasonally_adjusted = "seasonally adjusted",
     nsa = "not seasonally adjusted",
     not_seasonally_adjusted = "not seasonally adjusted"
   )
-  values <- stringr::str_to_lower(stringr::str_squish(as.character(SeasonalAdjustment)))
+  values <- stringr::str_to_lower(stringr::str_squish(as.character(seasonal_adjustment)))
   values <- unname(ifelse(values %in% names(aliases), aliases[values], values))
   if (any(values == "both")) {
     values <- c(values[values != "both"], "seasonally adjusted", "not seasonally adjusted")
@@ -317,26 +312,26 @@ laus_resolve_adjustments <- function(SeasonalAdjustment) {
   allowed <- c("seasonally adjusted", "not seasonally adjusted")
   if (length(values) == 0 || any(!values %in% allowed)) {
     stop(
-      "SeasonalAdjustment must be 'seasonally adjusted', 'not seasonally adjusted', or 'both'.",
+      "seasonal_adjustment must be 'seasonally adjusted', 'not seasonally adjusted', or 'both'.",
       call. = FALSE
     )
   }
   unique(values)
 }
 
-laus_resolve_frequencies <- function(Frequency) {
-  values <- stringr::str_to_lower(stringr::str_squish(as.character(Frequency)))
+laus_resolve_frequencies <- function(frequency) {
+  values <- stringr::str_to_lower(stringr::str_squish(as.character(frequency)))
   if (any(values == "both")) {
     values <- c(values[values != "both"], "monthly", "annual")
   }
   allowed <- c("monthly", "annual")
   if (length(values) == 0 || any(!values %in% allowed)) {
-    stop("Frequency must be 'monthly', 'annual', or 'both'.", call. = FALSE)
+    stop("frequency must be 'monthly', 'annual', or 'both'.", call. = FALSE)
   }
   unique(values)
 }
 
-laus_resolve_measures <- function(Measures) {
+laus_resolve_measures <- function(measures) {
   aliases <- c(
     ur = "unemployment_rate",
     unemp_rate = "unemployment_rate",
@@ -344,49 +339,49 @@ laus_resolve_measures <- function(Measures) {
     unemp = "unemployed",
     emp = "employed"
   )
-  values <- stringr::str_to_lower(stringr::str_squish(as.character(Measures)))
+  values <- stringr::str_to_lower(stringr::str_squish(as.character(measures)))
   values <- unname(ifelse(values %in% names(aliases), aliases[values], values))
   allowed <- c("unemployment_rate", "labor_force", "unemployed", "employed")
   if (length(values) == 0 || any(!values %in% allowed)) {
     stop(
-      "Measures must use unemployment_rate, labor_force, unemployed, or employed (or their short names).",
+      "measures must use unemployment_rate, labor_force, unemployed, or employed (or their short names).",
       call. = FALSE
     )
   }
   unique(values)
 }
 
-laus_resolve_year_range <- function(StartYear = NULL, EndYear = NULL) {
-  if (xor(is.null(StartYear), is.null(EndYear))) {
+laus_resolve_year_range <- function(start_year = NULL, end_year = NULL) {
+  if (xor(is.null(start_year), is.null(end_year))) {
     oed_abort(
       "oed_invalid_input",
-      "Provide both StartYear and EndYear, or neither.",
-      argument = "StartYear, EndYear"
+      "Provide both start_year and end_year, or neither.",
+      argument = "start_year, end_year"
     )
   }
-  if (is.null(StartYear)) return(NULL)
-  if (length(StartYear) != 1L || length(EndYear) != 1L) {
+  if (is.null(start_year)) return(NULL)
+  if (length(start_year) != 1L || length(end_year) != 1L) {
     oed_abort(
       "oed_invalid_input",
-      "StartYear and EndYear must each contain one year.",
-      argument = "StartYear, EndYear"
+      "start_year and end_year must each contain one year.",
+      argument = "start_year, end_year"
     )
   }
 
-  start <- suppressWarnings(as.integer(StartYear))
-  end <- suppressWarnings(as.integer(EndYear))
+  start <- suppressWarnings(as.integer(start_year))
+  end <- suppressWarnings(as.integer(end_year))
   if (is.na(start) || is.na(end) || start < 1900L || end < 1900L) {
     oed_abort(
       "oed_invalid_input",
-      "StartYear and EndYear must be valid four-digit years.",
-      argument = "StartYear, EndYear"
+      "start_year and end_year must be valid four-digit years.",
+      argument = "start_year, end_year"
     )
   }
   if (start > end) {
     oed_abort(
       "oed_invalid_input",
-      "StartYear must be less than or equal to EndYear.",
-      argument = "StartYear, EndYear"
+      "start_year must be less than or equal to end_year.",
+      argument = "start_year, end_year"
     )
   }
   list(start = start, end = end)
@@ -421,18 +416,18 @@ laus_series_prefix <- function(adjustment) {
 }
 
 laus_compact_table <- function(data,
-                               SeasonalAdjustment = "seasonally adjusted",
-                               Frequency = "monthly",
-                               Measures = c(
+                               seasonal_adjustment = "seasonally adjusted",
+                               frequency = "monthly",
+                               measures = c(
                                  "unemployment_rate",
                                  "labor_force",
                                  "unemployed",
                                  "employed"
                                ),
-                               Metadata = FALSE) {
-  adjustments <- laus_resolve_adjustments(SeasonalAdjustment)
-  frequencies <- laus_resolve_frequencies(Frequency)
-  measures <- laus_resolve_measures(Measures)
+                               metadata = FALSE) {
+  adjustments <- laus_resolve_adjustments(seasonal_adjustment)
+  frequencies <- laus_resolve_frequencies(frequency)
+  measures <- laus_resolve_measures(measures)
   if (nrow(data) == 0) return(data)
 
   keep <- data$frequency %in% frequencies & (
@@ -448,7 +443,7 @@ laus_compact_table <- function(data,
   data <- data[keep, , drop = FALSE]
   if (nrow(data) == 0) {
     stop(
-      "No LAUS observations match the requested Frequency and SeasonalAdjustment.",
+      "No LAUS observations match the requested frequency and seasonal adjustment.",
       call. = FALSE
     )
   }
@@ -504,7 +499,7 @@ laus_compact_table <- function(data,
         "unemployment_rate", "labor_force", "unemployed", "employed"
       ))]
     )
-    if (isTRUE(Metadata)) {
+    if (isTRUE(metadata)) {
       metadata_names <- intersect(c("workbook", "sheet", "period"), names(part))
       names(part)[match(metadata_names, names(part))] <- paste0(
         prefix, "_", metadata_names
@@ -560,7 +555,7 @@ laus_compact_table <- function(data,
   ))
   measure_columns <- intersect(measure_columns, names(output))
   base_columns <- c("year", "month", "area_code", "geography")
-  if (isTRUE(Metadata)) {
+  if (isTRUE(metadata)) {
     base_columns <- c(base_columns, "date", "frequency")
   } else {
     output <- output |>
@@ -574,15 +569,15 @@ laus_compact_table <- function(data,
     )
 }
 
-laus_filter_geographies <- function(data, Geographies = NULL) {
-  if (is.null(Geographies) || length(Geographies) == 0 || nrow(data) == 0) {
+laus_filter_geographies <- function(data, geographies = NULL) {
+  if (is.null(geographies) || length(geographies) == 0 || nrow(data) == 0) {
     return(data)
   }
 
-  keys <- laus_live_key(Geographies)
+  keys <- laus_live_key(geographies)
   keep <- laus_live_key(data$geography) %in% keys |
     laus_live_key(data$sheet) %in% keys |
-    as.character(data$area_code) %in% as.character(Geographies)
+    as.character(data$area_code) %in% as.character(geographies)
 
   if (!any(keep)) {
     stop(
@@ -595,31 +590,31 @@ laus_filter_geographies <- function(data, Geographies = NULL) {
   data[keep, , drop = FALSE]
 }
 
-laus_read_workbooks <- function(Paths,
-                                Sheets = NULL,
-                                Geographies = NULL,
-                                AreaLookup = NULL,
-                                SeasonalAdjustment = NULL,
-                                Frequency = NULL) {
-  workbook_results <- lapply(Paths, function(path) {
+laus_read_workbooks <- function(paths,
+                                sheets = NULL,
+                                geographies = NULL,
+                                area_lookup = NULL,
+                                seasonal_adjustment = NULL,
+                                frequency = NULL) {
+  workbook_results <- lapply(paths, function(path) {
     if (!file.exists(path)) {
       stop("File not found: ", path, call. = FALSE)
     }
-    if (!data_is_xlsx(path)) {
+    if (!oed_validate_xlsx(path)) {
       stop("File is not an xlsx workbook: ", path, call. = FALSE)
     }
 
     sheets <- laus_select_sheets(
       path,
-      Sheets = Sheets,
-      SeasonalAdjustment = SeasonalAdjustment,
-      Frequency = Frequency
+      sheets = sheets,
+      seasonal_adjustment = seasonal_adjustment,
+      frequency = frequency
     )
     sheet_results <- lapply(sheets, function(sheet) {
       tryCatch(
         laus_read_sheet(path, sheet),
         error = function(e) {
-          if (!is.null(Sheets)) {
+          if (!is.null(sheets)) {
             stop(e)
           }
           NULL
@@ -634,10 +629,10 @@ laus_read_workbooks <- function(Paths,
   })
 
   parsed <- dplyr::bind_rows(workbook_results)
-  parsed <- laus_attach_area_codes(parsed, AreaLookup = AreaLookup)
+  parsed <- laus_attach_area_codes(parsed, area_lookup = area_lookup)
   parsed <- laus_pivot_measures(parsed)
 
   parsed |>
-    laus_filter_geographies(Geographies = Geographies) |>
+    laus_filter_geographies(geographies = geographies) |>
     dplyr::arrange(.data$geography, .data$date, .data$frequency)
 }

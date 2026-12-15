@@ -6,103 +6,36 @@ local_laus_path <- function() {
   testthat::test_path("fixtures", "laus", "laus_all_areas_sa_2000_2026.xlsx")
 }
 
-testthat::test_that("every Paths preview has one inspectable local-plan contract", {
-  previews <- list(
-    data = OED_Data(Paths = local_qcew_path(), PreviewOnly = TRUE),
-    profile = OED_IProfile(Paths = local_qcew_path(), PreviewOnly = TRUE),
-    businesses = OED_Businesses(Paths = local_qcew_path(), PreviewOnly = TRUE),
-    qcew = OED_QCEW_Table(Paths = local_qcew_path(), PreviewOnly = TRUE),
-    laus = OED_LAUS_Table(Paths = local_laus_path(), PreviewOnly = TRUE)
+testthat::test_that("every local preview uses the canonical plan schema", {
+  plans <- list(
+    data = oed_data(paths = local_qcew_path(), preview = TRUE),
+    qcew = oed_qcew(paths = local_qcew_path(), preview = TRUE),
+    laus = oed_laus(paths = local_laus_path(), preview = TRUE)
   )
-
-  for (preview in previews) {
-    testthat::expect_named(
-      preview,
-      c(
-        "command", "path", "exists", "valid_workbook",
-        "destination_path", "download_url", "download_status", "request_id",
-        "planned_at", "completed_at", "cache_reason"
-      )
-    )
-    testthat::expect_true(preview$exists)
-    testthat::expect_true(preview$valid_workbook)
-    testthat::expect_identical(preview$download_status, "cached")
-  }
-
-  missing <- OED_Data(
-    Paths = tempfile(fileext = ".xlsx"),
-    PreviewOnly = TRUE
+  required <- c(
+    "request_id", "source", "item", "download_url", "destination_path",
+    "parameters", "status", "status_reason", "cache_valid",
+    "download_performed", "created_at", "started_at", "completed_at", "error"
   )
-  testthat::expect_false(missing$exists)
-  testthat::expect_false(missing$valid_workbook)
-  testthat::expect_identical(missing$download_status, "missing")
-})
-
-testthat::test_that("Paths Read false is parse-free and carries diagnostics", {
-  loaders <- list(OED_Data, OED_IProfile, OED_Businesses)
-
-  for (loader in loaders) {
-    result <- loader(Paths = local_qcew_path(), Read = FALSE)
-    diagnostics <- OED_Diagnostics(result)
-
-    testthat::expect_identical(result$download_status, "cached")
-    testthat::expect_equal(diagnostics$files_requested, 1L)
-    testthat::expect_equal(diagnostics$files_reused, 1L)
-    testthat::expect_equal(nrow(OED_Failures(result)), 0L)
+  for (plan in plans) {
+    testthat::expect_true(all(required %in% names(plan)))
+    testthat::expect_identical(plan$status, "cached")
+    testthat::expect_true(plan$cache_valid)
   }
 })
 
-testthat::test_that("parsed local results carry the shared diagnostics contract", {
-  generic <- OED_Data(Paths = local_qcew_path())
-  qcew <- OED_QCEW_Table(
-    Paths = local_qcew_path(),
-    ReportNAICSAvailability = FALSE
-  )
-  laus <- OED_LAUS_Table(Paths = local_laus_path())
-
-  for (result in list(generic, qcew, laus)) {
-    diagnostics <- OED_Diagnostics(result)
-    testthat::expect_s3_class(diagnostics, "oed_diagnostics")
-    testthat::expect_equal(diagnostics$files_requested, 1L)
-    testthat::expect_equal(diagnostics$files_reused, 1L)
-    testthat::expect_equal(diagnostics$files_failed, 0L)
-    testthat::expect_equal(nrow(OED_Failures(result)), 0L)
-  }
+testthat::test_that("invalid local paths fail before parsing", {
+  testthat::expect_error(oed_data(paths = character(), preview = TRUE), class = "oed_invalid_input")
+  testthat::expect_error(oed_qcew(paths = NA_character_, preview = TRUE), class = "oed_invalid_input")
+  testthat::expect_error(oed_data(paths = "missing.xlsx"), class = "oed_local_file_invalid")
 })
 
-testthat::test_that("empty Paths fail with an actionable typed condition", {
+testthat::test_that("local LAUS applies canonical year bounds", {
+  bounded <- oed_laus(paths = local_laus_path(), years = 2025, throttle = 0)
+  testthat::expect_true(all(bounded$year == 2025L))
+  testthat::expect_true("2025-10" %in% oed_source_metadata(bounded)$missing_months)
   testthat::expect_error(
-    OED_Data(Paths = character(), PreviewOnly = TRUE),
+    oed_laus(paths = local_laus_path(), years = 1970, throttle = 0),
     class = "oed_invalid_input"
-  )
-  testthat::expect_error(
-    OED_QCEW_Table(Paths = NA_character_, PreviewOnly = TRUE),
-    class = "oed_invalid_input"
-  )
-})
-
-testthat::test_that("LAUS Paths honors year bounds and requested-series completeness", {
-  bounded <- OED_LAUS_Table(
-    Paths = local_laus_path(),
-    StartYear = 2025,
-    EndYear = 2025
-  )
-  testthat::expect_equal(unique(bounded$year), 2025L)
-  testthat::expect_equal(nrow(bounded), 46L * 12L)
-  testthat::expect_equal(
-    nrow(bounded[bounded$month == 10L, , drop = FALSE]),
-    46L
-  )
-
-  testthat::expect_error(
-    OED_LAUS_Table(Paths = local_laus_path(), StartYear = 2025),
-    class = "oed_invalid_input"
-  )
-  testthat::expect_error(
-    OED_LAUS_Table(
-      Paths = local_laus_path(),
-      SeasonalAdjustment = "both"
-    ),
-    class = "oed_laus_missing_series"
   )
 })

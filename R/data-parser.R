@@ -150,7 +150,7 @@ data_metadata_for_path <- function(path, file_catalog = NULL) {
   data_classify_path(path)
 }
 
-data_read_sheet <- function(path, sheet, Clean = TRUE, meta = NULL) {
+data_read_sheet <- function(path, sheet, clean = TRUE, meta = NULL) {
   raw <- suppressMessages(read_excel(
     path,
     sheet = sheet,
@@ -162,7 +162,7 @@ data_read_sheet <- function(path, sheet, Clean = TRUE, meta = NULL) {
   raw_mat <- as.matrix(raw)
   storage.mode(raw_mat) <- "character"
 
-  if (!isTRUE(Clean)) {
+  if (!isTRUE(clean)) {
     data <- tibble::as_tibble(raw_mat, .name_repair = "minimal")
     names(data) <- paste0("col_", seq_len(ncol(data)))
     return(data_add_metadata(data, path, sheet, meta))
@@ -195,7 +195,7 @@ data_read_sheet <- function(path, sheet, Clean = TRUE, meta = NULL) {
   }
 
   data <- tibble::as_tibble(data_mat, .name_repair = "minimal")
-  names(data) <- data_clean_names(header)
+  names(data) <- oed_clean_names(header)
 
   data <- data |>
     mutate(across(dplyr::everything(), as.character)) |>
@@ -227,26 +227,17 @@ data_read_sheet <- function(path, sheet, Clean = TRUE, meta = NULL) {
   data_add_metadata(data, path, sheet, meta, header_row = header_row)
 }
 
-data_read_workbooks <- function(Paths, Sheets = NULL, Clean = TRUE, file_catalog = NULL) {
-  workbook_results <- lapply(Paths, function(path) {
-    if (!file.exists(path)) {
-      stop("File not found: ", path, call. = FALSE)
-    }
-
-    if (!data_is_xlsx(path)) {
-      stop(
-        "File is not an xlsx workbook: ", path,
-        ". QualityInfo may have returned an HTML/error page instead of Excel.",
-        call. = FALSE
-      )
-    }
-
-    workbook_sheets <- excel_sheets(path)
-    sheets <- data_or(Sheets, workbook_sheets)
+data_read_workbooks <- function(paths, sheets = NULL, clean = TRUE, file_catalog = NULL) {
+  workbook_results <- oed_map_workbooks(paths, function(path, workbook_sheets) {
+    sheets <- oed_validate_requested_sheets(
+      workbook_sheets,
+      oed_or(sheets, workbook_sheets),
+      path
+    )
     meta <- data_metadata_for_path(path, file_catalog)
 
-    sheet_results <- lapply(sheets, function(sheet) {
-      data_read_sheet(path, sheet, Clean = Clean, meta = meta)
+    sheet_results <- oed_map_workbook_sheets(sheets, function(sheet) {
+      data_read_sheet(path, sheet, clean = clean, meta = meta)
     })
 
     bind_rows(sheet_results)
