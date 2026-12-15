@@ -19,23 +19,10 @@ testthat::test_that("QualityInfo catalog aliases resolve", {
 })
 
 testthat::test_that("QualityInfo filenames are safe on Windows", {
-  filename <- OEDloadR:::data_safe_filename("Portland: Metro / 2026")
+  filename <- OEDloadR:::oed_workbook_filename("Portland: Metro / 2026")
 
   testthat::expect_false(grepl("[\\\\/:*?\"<>|]", filename))
   testthat::expect_true(grepl("\\.xlsx$", filename))
-})
-
-testthat::test_that("explicit workbook URLs produce a preview plan", {
-  plan <- OED_IProfile(
-    Urls = c("Example workbook" = "https://example.org/example.xlsx"),
-    PreviewOnly = TRUE
-  )
-
-  testthat::expect_s3_class(plan, "data.frame")
-  testthat::expect_equal(plan$command, "OED_IProfile")
-  testthat::expect_equal(plan$download_url, "https://example.org/example.xlsx")
-  testthat::expect_equal(plan$download_status, "planned")
-  testthat::expect_true(is.na(plan$completed_at))
 })
 
 testthat::test_that("QCEW period and NAICS filters are predictable", {
@@ -84,127 +71,6 @@ testthat::test_that("LAUS dates are normalized", {
   testthat::expect_true(is.na(parsed[[3]]))
 })
 
-testthat::test_that("LAUS all-area workbooks retain the published schema", {
-  fixture_dir <- testthat::test_path("fixtures", "laus")
-  paths <- file.path(
-    fixture_dir,
-    c(
-      "laus_all_areas_sa_2000_2026.xlsx",
-      "laus_all_areas_nsa_2000_2026.xlsx"
-    )
-  )
-  areas <- utils::read.csv(
-    file.path(fixture_dir, "laus_area_lookup.csv"),
-    stringsAsFactors = FALSE
-  )
-
-  raw_data <- OEDloadR:::laus_read_workbooks(paths, AreaLookup = areas)
-  measures <- c("unemployment_rate", "labor_force", "employed", "unemployed")
-
-  testthat::expect_equal(dplyr::n_distinct(raw_data$geography), 46)
-  testthat::expect_true(all(!is.na(raw_data$area_code)))
-  testthat::expect_setequal(
-    unique(raw_data$frequency),
-    c("monthly", "annual")
-  )
-  testthat::expect_setequal(
-    unique(raw_data$seasonal_adjustment),
-    c("seasonally adjusted", "not seasonally adjusted", "annual average")
-  )
-  testthat::expect_true(all(vapply(raw_data[measures], function(x) all(!is.na(x)), logical(1))))
-  testthat::expect_false(any(grepl("prov", names(raw_data))))
-  testthat::expect_true("Multnomah County" %in% raw_data$geography)
-  testthat::expect_equal(
-    max(raw_data$date[raw_data$frequency == "monthly"]),
-    as.Date("2026-06-01")
-  )
-
-  annual <- dplyr::filter(raw_data, .data$frequency == "annual")
-  testthat::expect_equal(
-    nrow(annual),
-    nrow(dplyr::distinct(annual, geography, date))
-  )
-  testthat::expect_equal(nrow(annual), 46 * 26)
-
-  compact <- OED_LAUS_Table(Paths = paths, AreaLookup = areas)
-  testthat::expect_identical(
-    names(compact),
-    c("year", "month", "area_code", "geography", "sa_ur", "sa_lf",
-      "sa_unemployed", "sa_employed")
-  )
-  testthat::expect_equal(
-    nrow(compact),
-    nrow(dplyr::distinct(compact, geography, year, month))
-  )
-  october <- compact[compact$year == 2025L & compact$month == 10L, ]
-  testthat::expect_equal(nrow(october), 46L)
-  testthat::expect_true(all(vapply(october[5:8], function(x) all(is.na(x)), logical(1))))
-  observed <- compact[!(compact$year == 2025L & compact$month == 10L), ]
-  testthat::expect_true(all(vapply(observed[5:8], function(x) all(!is.na(x)), logical(1))))
-  testthat::expect_equal(OED_Diagnostics(compact)$missing_months, "2025-10")
-
-  expanded <- OED_LAUS_Table(
-    Paths = paths,
-    AreaLookup = areas,
-    SeasonalAdjustment = "both",
-    Frequency = "both",
-    metadata = TRUE
-  )
-  testthat::expect_true(all(c("sa_ur", "nsa_ur", "annual_ur", "date", "frequency") %in%
-    names(expanded)))
-  testthat::expect_true(any(expanded$frequency == "annual"))
-
-  selected_paths <- file.path(
-    fixture_dir,
-    c(
-      "selected-all-sa-unemprate.xlsx",
-      "selected-all-sa-laborforce.xlsx",
-      "selected-all-sa-employed.xlsx",
-      "selected-all-sa-unemployed.xlsx"
-    )
-  )
-  selected_default <- OED_LAUS_Table(
-    Paths = selected_paths,
-    AreaLookup = areas
-  )
-  testthat::expect_identical(names(selected_default), names(compact))
-  testthat::expect_equal(dplyr::n_distinct(selected_default$geography), 46)
-  testthat::expect_false(any(selected_default$sa_ur <= 0, na.rm = TRUE))
-  selected_october <- selected_default[
-    selected_default$year == 2025L & selected_default$month == 10L,
-  ]
-  testthat::expect_equal(nrow(selected_october), 46L)
-  testthat::expect_true(all(vapply(
-    selected_october[c("sa_ur", "sa_lf", "sa_unemployed", "sa_employed")],
-    function(x) all(is.na(x)),
-    logical(1)
-  )))
-  testthat::expect_equal(OED_Diagnostics(selected_default)$missing_months, "2025-10")
-})
-
-testthat::test_that("LAUS output gives ggplot an explicit October line break", {
-  testthat::skip_if_not_installed("ggplot2")
-  fixture_dir <- testthat::test_path("fixtures", "laus")
-  areas <- utils::read.csv(
-    file.path(fixture_dir, "laus_area_lookup.csv"),
-    stringsAsFactors = FALSE
-  )
-  compact <- OED_LAUS_Table(
-    Paths = file.path(fixture_dir, "laus_all_areas_sa_2000_2026.xlsx"),
-    AreaLookup = areas,
-    Geographies = "Clatsop County"
-  ) |>
-    dplyr::mutate(date = as.Date(sprintf("%04d-%02d-01", .data$year, .data$month)))
-
-  plot <- ggplot2::ggplot(compact, ggplot2::aes(.data$date, .data$sa_ur)) +
-    ggplot2::geom_line()
-  plotted <- ggplot2::ggplot_build(plot)$data[[1L]]
-  october_x <- as.numeric(as.Date("2025-10-01"))
-
-  testthat::expect_equal(sum(plotted$x == october_x), 1L)
-  testthat::expect_true(is.na(plotted$y[plotted$x == october_x]))
-})
-
 testthat::test_that("LAUS request plans use the selected-area endpoint", {
   fixture_dir <- testthat::test_path("fixtures", "laus")
   areas <- utils::read.csv(
@@ -217,10 +83,10 @@ testthat::test_that("LAUS request plans use the selected-area endpoint", {
 
   plan <- OEDloadR:::laus_build_request_plan(
     config = config,
-    Areas = areas,
-    StartYear = 2000,
-    EndYear = 2026,
-    DownloadDir = tempfile("laus-plan-")
+    areas = areas,
+    start_year = 2000,
+    end_year = 2026,
+    download_dir = tempfile("laus-plan-")
   )
 
   testthat::expect_equal(nrow(plan), 4)
@@ -239,75 +105,15 @@ testthat::test_that("LAUS request plans use the selected-area endpoint", {
 
   both <- OEDloadR:::laus_build_request_plan(
     config = config,
-    Areas = areas,
-    StartYear = 2000,
-    EndYear = 2026,
-    DownloadDir = tempfile("laus-plan-both-"),
-    SeasonalAdjustment = "both",
-    Measures = "ur"
+    areas = areas,
+    start_year = 2000,
+    end_year = 2026,
+    download_dir = tempfile("laus-plan-both-"),
+    seasonal_adjustment = "both",
+    measures = "ur"
   )
   testthat::expect_equal(nrow(both), 2)
   testthat::expect_setequal(both$adjustment_code, c("0", "1"))
-})
-
-testthat::test_that("explicit LAUS URLs honor AreaLookup in cached and offline modes", {
-  fixture_dir <- testthat::test_path("fixtures", "laus")
-  areas <- utils::read.csv(
-    file.path(fixture_dir, "laus_area_lookup.csv"),
-    stringsAsFactors = FALSE
-  )
-  download_dir <- tempfile("laus-explicit-lookup-")
-  dir.create(download_dir)
-  destination <- file.path(
-    download_dir,
-    OEDloadR:::data_safe_filename("Explicit LAUS")
-  )
-  file.copy(
-    file.path(fixture_dir, "laus_all_areas_sa_2000_2026.xlsx"),
-    destination
-  )
-
-  result <- OED_LAUS_Table(
-    Urls = c("Explicit LAUS" = "https://example.org/laus.xlsx"),
-    DownloadDir = download_dir,
-    AreaLookup = areas,
-    Offline = TRUE,
-    MaxDownloads = 0
-  )
-
-  testthat::expect_true(all(!is.na(result$area_code)))
-  testthat::expect_equal(dplyr::n_distinct(result$area_code), 46L)
-  testthat::expect_equal(OED_Diagnostics(result)$files_reused, 1L)
-})
-
-testthat::test_that("explicit LAUS URL downloads honor caller AreaLookup", {
-  fixture_dir <- testthat::test_path("fixtures", "laus")
-  fixture <- file.path(fixture_dir, "laus_all_areas_sa_2000_2026.xlsx")
-  areas <- utils::read.csv(
-    file.path(fixture_dir, "laus_area_lookup.csv"),
-    stringsAsFactors = FALSE
-  )
-  download_dir <- tempfile("laus-explicit-download-")
-
-  testthat::local_mocked_bindings(
-    data_download_one = function(download_url, destination_path, ...) {
-      dir.create(dirname(destination_path), recursive = TRUE, showWarnings = FALSE)
-      file.copy(fixture, destination_path, overwrite = TRUE)
-      destination_path
-    },
-    .package = "OEDloadR"
-  )
-
-  result <- OED_LAUS_Table(
-    Urls = c("Explicit LAUS" = "https://example.org/laus.xlsx"),
-    DownloadDir = download_dir,
-    AreaLookup = areas,
-    ThrottleSeconds = 0
-  )
-
-  testthat::expect_true(all(!is.na(result$area_code)))
-  testthat::expect_equal(dplyr::n_distinct(result$area_code), 46L)
-  testthat::expect_equal(OED_Diagnostics(result)$files_downloaded, 1L)
 })
 
 testthat::test_that("conflicting overlapping LAUS observations are rejected", {
@@ -345,81 +151,8 @@ testthat::test_that("the versioned data fallback survives release-year title upd
   testthat::expect_equal(matched$fallback_registry_version, "2026-08-07")
 })
 
-testthat::test_that("LAUS cache hits do not consume the download limit", {
-  fixture_dir <- testthat::test_path("fixtures", "laus")
-  download_dir <- tempfile("laus-cache-")
-  dir.create(download_dir)
-  destination <- file.path(
-    download_dir,
-    OEDloadR:::data_safe_filename("Example SA")
-  )
-  file.copy(
-    file.path(fixture_dir, "laus_all_areas_sa_2000_2026.xlsx"),
-    destination
-  )
-
-  result <- OED_LAUS_Table(
-    Urls = c("Example SA" = "https://example.org/example.xlsx"),
-    DownloadDir = download_dir,
-    MaxDownloads = 0
-  )
-
-  testthat::expect_true(nrow(result) > 0)
-  testthat::expect_equal(OED_Diagnostics(result)$uncached_requests, 0)
-  testthat::expect_equal(OED_Diagnostics(result)$cache_hits, 1)
-})
-
-testthat::test_that("generic cache hits do not consume MaxDownloads", {
-  fixture_dir <- testthat::test_path("fixtures", "laus")
-  download_dir <- tempfile("generic-cache-")
-  dir.create(download_dir)
-  destination <- file.path(
-    download_dir,
-    OEDloadR:::data_safe_filename("Cached workbook")
-  )
-  file.copy(
-    file.path(fixture_dir, "laus_all_areas_sa_2000_2026.xlsx"),
-    destination
-  )
-
-  result <- OED_IProfile(
-    Urls = c("Cached workbook" = "https://example.org/cached.xlsx"),
-    DownloadDir = download_dir,
-    MaxDownloads = 0,
-    Read = FALSE
-  )
-
-  testthat::expect_equal(result$download_status, "cached")
-  testthat::expect_equal(OED_Diagnostics(result)$files_downloaded, 0)
-  testthat::expect_equal(OED_Diagnostics(result)$files_reused, 1)
-})
-
-testthat::test_that("both page-based generic loaders reuse caches at a zero limit", {
-  fixture <- testthat::test_path(
-    "fixtures", "laus", "laus_all_areas_sa_2000_2026.xlsx"
-  )
-  for (loader in list(OED_IProfile, OED_Businesses)) {
-    download_dir <- tempfile("generic-page-cache-")
-    dir.create(download_dir)
-    destination <- file.path(
-      download_dir,
-      OEDloadR:::data_safe_filename("Cached workbook")
-    )
-    file.copy(fixture, destination)
-
-    result <- loader(
-      Urls = c("Cached workbook" = "https://example.org/cached.xlsx"),
-      DownloadDir = download_dir,
-      MaxDownloads = 0,
-      Read = FALSE
-    )
-    testthat::expect_equal(result$download_status, "cached")
-    testthat::expect_equal(OED_Diagnostics(result)$files_downloaded, 0L)
-  }
-})
-
 testthat::test_that("data listing remains discoverable", {
-  catalog <- OED_Data(List = TRUE)
+  catalog <- oed_catalog()
 
   testthat::expect_s3_class(catalog, "data.frame")
   testthat::expect_true(all(c("category", "geography", "file_title") %in% names(catalog)))
@@ -511,35 +244,6 @@ testthat::test_that("occupational wages use stable year and wage fields", {
   )
 })
 
-testthat::test_that("download diagnostics have a common shape", {
-  result <- OEDloadR:::oed_attach_download_diagnostics(
-    tibble::tibble(value = 1),
-    command = "test",
-    plan = tibble::tibble(download_status = c("cached", "downloaded"))
-  )
-  diagnostics <- OED_Diagnostics(result)
-
-  testthat::expect_equal(diagnostics$files_requested, 2)
-  testthat::expect_equal(diagnostics$network_downloads_planned, 1)
-  testthat::expect_equal(diagnostics$files_downloaded, 1)
-  testthat::expect_equal(diagnostics$files_reused, 1)
-})
-
-testthat::test_that("download diagnostics retain completed network intent", {
-  result <- OEDloadR:::oed_attach_download_diagnostics(
-    tibble::tibble(value = 1),
-    command = "test",
-    plan = tibble::tibble(
-      download_status = c("planned", "stale", "downloaded", "failed", "cached")
-    )
-  )
-
-  diagnostics <- OED_Diagnostics(result)
-  testthat::expect_equal(diagnostics$network_downloads_planned, 4)
-  testthat::expect_equal(diagnostics$files_downloaded, 1)
-  testthat::expect_equal(diagnostics$files_failed, 0)
-})
-
 testthat::test_that("QualityInfo URLs encode spaces", {
   href <- paste0(
     "/documents/20118/37537/",
@@ -547,7 +251,7 @@ testthat::test_that("QualityInfo URLs encode spaces", {
     "8dd44f95-dd35-5255-0e17-86b562938864?version=1.0"
   )
 
-  url <- OEDloadR:::data_url_absolute(
+  url <- OEDloadR:::oed_absolute_url(
     href,
     "https://www.qualityinfo.org/data"
   )

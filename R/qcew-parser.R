@@ -1,26 +1,5 @@
 # QCEW workbook parsing, NAICS semantics, and lookup contracts.
 
-qcew_or <- function(x, y) {
-  if (is.null(x) || length(x) == 0) {
-    return(y)
-  }
-
-  x
-}
-
-qcew_clean_names <- function(x) {
-  names <- x |>
-    as.character() |>
-    stringr::str_squish() |>
-    stringr::str_to_lower() |>
-    str_replace_all("[^a-z0-9]+", "_") |>
-    str_replace_all("^_|_$", "")
-
-  blank_names <- !nzchar(names) | is.na(names)
-  names[blank_names] <- paste0("blank_", seq_len(sum(blank_names)))
-  make.unique(names, sep = "_")
-}
-
 qcew_cell <- function(mat, row, col) {
   if (nrow(mat) < row || ncol(mat) < col) {
     return(NA_character_)
@@ -29,32 +8,11 @@ qcew_cell <- function(mat, row, col) {
   mat[row, col]
 }
 
-qcew_is_xlsx <- function(path) {
-  oed_xlsx_is_valid(path)
-}
-
 qcew_portlet_fallback <- function() {
   list(
     id = "QiDatatoolQcew_INSTANCE_1dJUOCoo6aWa",
     registry_version = "2026-08-07"
   )
-}
-
-qcew_discover_portlet_id <- function(response = NULL) {
-  fallback <- qcew_portlet_fallback()
-  html <- tryCatch(
-    if (is.null(response)) "" else httr2::resp_body_string(response),
-    error = function(error) ""
-  )
-  matches <- stringr::str_extract_all(
-    html,
-    "QiDatatoolQcew_INSTANCE_[A-Za-z0-9]+"
-  )[[1L]]
-  matches <- unique(matches[!is.na(matches) & nzchar(matches)])
-  value <- if (length(matches) == 1L) matches[[1L]] else fallback$id
-  attr(value, "discovery") <- if (length(matches) == 1L) "live-page" else "versioned-fallback"
-  attr(value, "fallback_registry_version") <- fallback$registry_version
-  value
 }
 
 qcew_parse_period <- function(period_line) {
@@ -154,19 +112,19 @@ qcew_collapse_unique <- function(x) {
   paste(sort(unique(x)), collapse = ", ")
 }
 
-qcew_filter_naics <- function(data, NAICS = NULL, NAICSMatch = c("exact", "prefix")) {
-  NAICSMatch <- match.arg(NAICSMatch)
+qcew_filter_naics <- function(data, naics = NULL, naics_match = c("exact", "prefix")) {
+  naics_match <- match.arg(naics_match)
 
-  if (is.null(NAICS) || length(NAICS) == 0 || !"naics" %in% names(data)) {
+  if (is.null(naics) || length(naics) == 0 || !"naics" %in% names(data)) {
     return(data)
   }
 
-  naics_keys <- qcew_normalize_naics(NAICS)
+  naics_keys <- qcew_normalize_naics(naics)
 
   keep <- vapply(data$naics, function(code) {
     parts <- unlist(stringr::str_split(qcew_normalize_naics(code), ","))
 
-    if (NAICSMatch == "exact") {
+    if (naics_match == "exact") {
       any(parts %in% naics_keys)
     } else {
       any(vapply(naics_keys, function(key) {
@@ -178,8 +136,8 @@ qcew_filter_naics <- function(data, NAICS = NULL, NAICSMatch = c("exact", "prefi
   data[keep, , drop = FALSE]
 }
 
-qcew_naics_found <- function(data, naics_key, NAICSMatch = c("exact", "prefix")) {
-  NAICSMatch <- match.arg(NAICSMatch)
+qcew_naics_found <- function(data, naics_key, naics_match = c("exact", "prefix")) {
+  naics_match <- match.arg(naics_match)
 
   if (nrow(data) == 0 || !"naics" %in% names(data)) {
     return(rep(FALSE, nrow(data)))
@@ -190,7 +148,7 @@ qcew_naics_found <- function(data, naics_key, NAICSMatch = c("exact", "prefix"))
   vapply(data$naics, function(code) {
     parts <- unlist(stringr::str_split(qcew_normalize_naics(code), ","))
 
-    if (NAICSMatch == "exact") {
+    if (naics_match == "exact") {
       any(parts == naics_key)
     } else {
       any(stringr::str_starts(parts, naics_key))
@@ -218,23 +176,10 @@ qcew_empty_naics_availability <- function() {
   )
 }
 
-#' Extract requested QCEW NAICS availability
-#'
-#' @param x An object returned by [OED_QCEW_Table()].
-#' @return A tibble with one row per requested geography and NAICS combination.
-#'   It has zero rows, with stable columns, when no availability was requested
-#'   or `x` is unrelated.
-#' @export
-OED_NAICS_Availability <- function(x) {
-  value <- attr(x, "naics_availability", exact = TRUE)
-  if (!is.data.frame(value)) return(qcew_empty_naics_availability())
-  tibble::as_tibble(value)
-}
+qcew_naics_availability <- function(data, request_plan, naics = NULL, naics_match = c("exact", "prefix")) {
+  naics_match <- match.arg(naics_match)
 
-qcew_naics_availability <- function(data, request_plan, NAICS = NULL, NAICSMatch = c("exact", "prefix")) {
-  NAICSMatch <- match.arg(NAICSMatch)
-
-  if (is.null(NAICS) || length(NAICS) == 0) {
+  if (is.null(naics) || length(naics) == 0) {
     return(qcew_empty_naics_availability())
   }
 
@@ -242,7 +187,7 @@ qcew_naics_availability <- function(data, request_plan, NAICS = NULL, NAICSMatch
     dplyr::distinct(dplyr::across(dplyr::all_of(c(
       "geography", "qcew_area", "year", "qcew_period_label"
     )))) |>
-    tidyr::crossing(requested_naics = qcew_normalize_naics(NAICS))
+    tidyr::crossing(requested_naics = qcew_normalize_naics(naics))
 
   rows_found <- integer(nrow(expected_grid))
   ownerships_found <- character(nrow(expected_grid))
@@ -258,7 +203,7 @@ qcew_naics_availability <- function(data, request_plan, NAICS = NULL, NAICSMatch
     matched <- qcew_naics_found(
       geo_data,
       expected_grid$requested_naics[i],
-      NAICSMatch = NAICSMatch
+       naics_match = naics_match
     )
     matched_data <- geo_data[matched, , drop = FALSE]
     rows_found[i] <- sum(matched)
@@ -298,46 +243,6 @@ qcew_naics_availability <- function(data, request_plan, NAICS = NULL, NAICSMatch
       .groups = "drop"
     ) |>
     arrange(.data$geography, .data$requested_naics)
-}
-
-qcew_message_naics_availability <- function(availability) {
-  if (nrow(availability) == 0) {
-    return(invisible(NULL))
-  }
-
-  if (nrow(availability) > 50) {
-    message(
-      "NAICS availability: ",
-      sum(availability$found),
-      " of ",
-      nrow(availability),
-      " geography/NAICS combinations found. ",
-      "Use OED_NAICS_Availability(result) for details."
-    )
-
-    missing <- availability |>
-      filter(!.data$found)
-
-    if (nrow(missing) > 0) {
-      message("First missing combinations:")
-      lines <- missing |>
-        dplyr::slice_head(n = 50) |>
-        mutate(line = paste0(.data$geography, " ", .data$requested_naics, " ", .data$status)) |>
-        dplyr::pull(.data$line)
-      invisible(lapply(lines, message))
-    }
-
-    return(invisible(NULL))
-  }
-
-  message("NAICS availability:")
-
-  lines <- availability |>
-    mutate(line = paste0(.data$geography, " ", .data$requested_naics, " ", .data$status)) |>
-    dplyr::pull(.data$line)
-  invisible(lapply(lines, message))
-
-  invisible(NULL)
 }
 
 qcew_add_industry_hierarchy <- function(data) {
@@ -439,7 +344,7 @@ qcew_read_sheet <- function(path, sheet, keep_raw_values = FALSE) {
     ]
   }
   data <- tibble::as_tibble(data_mat, .name_repair = "minimal")
-  names(data) <- qcew_clean_names(header)
+  names(data) <- oed_clean_names(header)
 
   data <- data |>
     mutate(across(dplyr::everything(), as.character)) |>
@@ -451,8 +356,8 @@ qcew_read_sheet <- function(path, sheet, keep_raw_values = FALSE) {
   }
 
   period <- qcew_parse_period(qcew_cell(raw_mat, 2, 1))
-  downloaded <- stringr::str_remove(qcew_or(qcew_cell(raw_mat, 3, 1), NA_character_), "^Downloaded:\\s*")
-  source <- stringr::str_remove(qcew_or(qcew_cell(raw_mat, 4, 1), NA_character_), "^Source:\\s*")
+  downloaded <- stringr::str_remove(oed_or(qcew_cell(raw_mat, 3, 1), NA_character_), "^Downloaded:\\s*")
+  source <- stringr::str_remove(oed_or(qcew_cell(raw_mat, 4, 1), NA_character_), "^Source:\\s*")
 
   data <- data |>
     mutate(
@@ -501,25 +406,16 @@ qcew_read_sheet <- function(path, sheet, keep_raw_values = FALSE) {
   qcew_remove_hierarchy_aliases(data)
 }
 
-qcew_read_workbooks <- function(Paths, Sheets = NULL, keep_raw_values = FALSE) {
-  workbook_results <- lapply(Paths, function(path) {
-    if (!file.exists(path)) {
-      stop("File not found: ", path, call. = FALSE)
-    }
-
-    if (!qcew_is_xlsx(path)) {
-      stop(
-        "File is not an xlsx workbook: ", path,
-        ". QualityInfo may have returned an HTML/error page instead of Excel.",
-        call. = FALSE
-      )
-    }
-
-    workbook_sheets <- excel_sheets(path)
+qcew_read_workbooks <- function(paths, sheets = NULL, keep_raw_values = FALSE) {
+  workbook_results <- oed_map_workbooks(paths, function(path, workbook_sheets) {
     qcew_sheets <- workbook_sheets[str_detect(workbook_sheets, stringr::regex("^QCEW", ignore_case = TRUE))]
-    sheets <- qcew_or(Sheets, qcew_or(qcew_sheets, workbook_sheets[1]))
+    sheets <- oed_validate_requested_sheets(
+      workbook_sheets,
+      oed_or(sheets, oed_or(qcew_sheets, workbook_sheets[1])),
+      path
+    )
 
-    sheet_results <- lapply(sheets, function(sheet) {
+    sheet_results <- oed_map_workbook_sheets(sheets, function(sheet) {
       qcew_read_sheet(path, sheet, keep_raw_values = keep_raw_values)
     })
 

@@ -49,7 +49,7 @@ data_wage_parse_matrix <- function(raw_mat, path, sheet, meta = NULL) {
   employment_year <- as.integer(stringr::str_extract(header[employment_col], "(?:19|20)[0-9]{2}"))
   annual_mean_year <- as.integer(stringr::str_extract(header[annual_wage_col], "(?:19|20)[0-9]{2}"))
   area_name <- if (is.na(area_col)) {
-    rep(data_or(data_meta_value(meta, "geography"), sheet), nrow(body))
+    rep(oed_or(data_meta_value(meta, "geography"), sheet), nrow(body))
   } else {
     stringr::str_squish(as.character(body[, area_col]))
   }

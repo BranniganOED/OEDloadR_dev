@@ -1,79 +1,33 @@
 ---
-title: "Troubleshooting and source drift"
+title: "Troubleshooting OEDloadR"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Troubleshooting and source drift}
+  %\VignetteIndexEntry{Troubleshooting OEDloadR}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-OEDloadR fails explicitly when a request, workbook, cache, or upstream schema
-cannot satisfy its contract. Do not suppress these conditions or substitute
-missing values with zero.
+Start with `preview = TRUE`. Inspect `status`, `status_reason`, URL, and
+destination before raising `max_downloads`.
 
-## Inspect before downloading
+Use `oed_catalog()`, `oed_laus_options()`, and `oed_qcew_options()` to discover
+supported inputs. These avoid guessing labels or current release years.
 
-Use `PreviewOnly = TRUE` to inspect paths, URLs, cache states, and request
-counts. `planned` and `stale` rows require network access; `cached` rows do not.
-If a guardrail rejects the request, narrow the selectors or deliberately raise
-`MaxDownloads` or `MaxRequests` after reviewing the plan.
+An `oed_offline_cache_miss` means that no matching complete plan is available.
+Run the same filters once while connected. An `oed_invalid_download` means the
+response was not a readable Excel workbook and was not installed over a valid
+cache.
 
-## Invalid input
-
-`oed_invalid_input` reports every invalid selector it can identify. Use
-`OED_LAUS_Options()`, `OED_QCEW_Options()`, or `OED_Data(List = TRUE)` for
-current examples. Codes are accepted where the relevant loader documents them.
-
-## Offline and cache failures
-
-`oed_offline_cache_miss` means offline mode could not prove that every request
-has a matching validated workbook and manifest. Run the same request once
-online, then repeat it with `Offline = TRUE`. `oed_cache_corrupt` or
-`oed_invalid_workbook` means an existing file is not a readable XLSX workbook;
-remove that specific cache file or use `Overwrite = TRUE` while online.
-
-OEDloadR validates a temporary sibling before replacing a cache file. A failed
-refresh therefore preserves and returns the previous valid workbook. The typed
-`oed_stale_cache_used` warning means the result is usable but older than the
-requested policy; inspect `OED_Diagnostics()` and the attached request plan.
-
-## Upstream request failures
-
-The default `oed_request_failed` condition prevents silently incomplete data.
-For an analysis that can explicitly tolerate partial coverage, set
-`allow_partial = TRUE`, then inspect both helpers:
-
-```{r, eval=FALSE}
-result <- OED_QCEW_Table(
-  Years = 2025,
-  Geographies = c("Oregon", "Multnomah County"),
+```{r failures, eval=FALSE}
+result <- oed_qcew(
+  years = 2025,
+  geographies = c("Oregon", "Multnomah County"),
   allow_partial = TRUE
 )
-OED_Diagnostics(result)
-OED_Failures(result)
+
+oed_diagnostics(result)
+oed_failures(result)
 ```
 
-## Page or schema drift
-
-`oed_page_drift`, `oed_service_schema_drift`, and `oed_schema_drift` indicate
-that QualityInfo changed a page, service response, sheet, or header contract.
-Record the page URL, workbook, sheet, package version, and condition class.
-Check the public page manually and update a fixture plus focused regression
-before changing the adapter. Do not loosen header matching until the new source
-contract is understood.
-
-## QCEW requested-code coverage
-
-When `NAICS` is supplied, use `OED_NAICS_Availability(result)` for a structured
-found/partial/missing record by geography and requested code. Set
-`ReportNAICSAvailability = FALSE` for quiet batch work; the structured result
-remains available.
-
-## QCEW toplines and ownership components
-
-Use the published all-ownership row for topline employment, establishment, and
-wage analysis. Private, federal, state, and local rows are analytical
-components, but source averaging and rounding mean they need not sum exactly
-to the published topline. A small difference reported by
-`OED_Diagnostics(result)$reconciliation` is therefore an interpretation note,
-not evidence that OEDloadR changed the source values.
+Partial results are opt-in. Download and parse failures are represented by the
+same canonical plan and failure contracts.

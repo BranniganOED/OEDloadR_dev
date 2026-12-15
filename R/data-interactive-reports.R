@@ -1,37 +1,5 @@
 # Interactive Industry Profile and Business List discovery and downloads.
 
-data_hidden_input_value <- function(html, id) {
-  patterns <- c(
-    paste0(
-      "<input\\b[^>]*\\bid=[\\\"']", id,
-      "[\\\"'][^>]*\\bvalue=[\\\"']([^\\\"']+)[\\\"']"
-    ),
-    paste0(
-      "<input\\b[^>]*\\bvalue=[\\\"']([^\\\"']+)[\\\"'][^>]*\\bid=[\\\"']",
-      id, "[\\\"']"
-    )
-  )
-
-  for (pattern in patterns) {
-    match <- stringr::str_match(
-      html,
-      stringr::regex(pattern, ignore_case = TRUE, dotall = TRUE)
-    )
-    if (nrow(match) > 0L && !is.na(match[1L, 2L])) {
-      return(data_html_decode(match[1L, 2L]))
-    }
-  }
-
-  oed_abort(
-    "oed_page_drift",
-    paste0(
-      "QualityInfo did not expose the expected ", id,
-      " input. The interactive page contract may have changed."
-    ),
-    input_id = id
-  )
-}
-
 data_url_with_query <- function(url, query) {
   request <- do.call(
     httr2::req_url_query,
@@ -40,37 +8,20 @@ data_url_with_query <- function(url, query) {
   request$url
 }
 
-data_interactive_page_config <- function(PageUrl, TimeoutSeconds = 60) {
-  response <- httr2::request(PageUrl) |>
+data_interactive_page_config <- function(page_url, timeout_seconds = 60) {
+  response <- httr2::request(page_url) |>
     httr2::req_user_agent(oed_user_agent()) |>
-    oed_request_perform(timeout_seconds = TimeoutSeconds)
+    oed_request_perform(timeout_seconds = timeout_seconds)
   html <- httr2::resp_body_string(response)
-  origin <- stringr::str_match(PageUrl, "^(https?://[^/]+)")[, 2L]
+  origin <- stringr::str_match(page_url, "^(https?://[^/]+)")[, 2L]
 
   list(
-    page_url = PageUrl,
-    report_xlsx_url = data_url_absolute(
-      data_hidden_input_value(html, "jsGetReportXlsxUrl"),
-      PageUrl
+    page_url = page_url,
+    report_xlsx_url = oed_absolute_url(
+      oed_qualityinfo_hidden_input_value(html, "jsGetReportXlsxUrl"),
+      page_url
     ),
     service_url = paste0(origin, "/lmiservice/service")
-  )
-}
-
-data_service_json <- function(url, TimeoutSeconds = 60) {
-  response <- httr2::request(url) |>
-    httr2::req_user_agent(oed_user_agent()) |>
-    oed_request_perform(timeout_seconds = TimeoutSeconds)
-
-  tryCatch(
-    jsonlite::fromJSON(httr2::resp_body_string(response), simplifyVector = TRUE),
-    error = function(error) {
-      oed_abort(
-        "oed_service_schema_drift",
-        paste0("QualityInfo returned unreadable service JSON: ", conditionMessage(error)),
-        url = url
-      )
-    }
   )
 }
 
@@ -114,12 +65,12 @@ data_match_interactive_options <- function(values,
   lookup[unique(indices), , drop = FALSE]
 }
 
-data_iprofile_areas <- function(config, TimeoutSeconds = 60) {
+data_iprofile_areas <- function(config, timeout_seconds = 60) {
   url <- data_url_with_query(
     paste0(config$service_url, "/geog/areas/41/wfrproj"),
     list(includestatewide = "y", orderby = "1")
   )
-  payload <- data_service_json(url, TimeoutSeconds = TimeoutSeconds)
+  payload <- oed_qualityinfo_service_json(url, timeout_seconds = timeout_seconds)
   areas <- payload$Geog
   if (!is.data.frame(areas) || !all(c("stfips", "areatype", "area", "areaname") %in% names(areas))) {
     oed_abort(
@@ -139,7 +90,7 @@ data_iprofile_areas <- function(config, TimeoutSeconds = 60) {
     dplyr::distinct(dplyr::across(dplyr::all_of("area_code")), .keep_all = TRUE)
 }
 
-data_iprofile_industries <- function(config, area_row, TimeoutSeconds = 60) {
+data_iprofile_industries <- function(config, area_row, timeout_seconds = 60) {
   url <- data_url_with_query(
     paste0(config$service_url, "/lip/industries"),
     list(
@@ -148,7 +99,7 @@ data_iprofile_industries <- function(config, area_row, TimeoutSeconds = 60) {
       area = area_row$area
     )
   )
-  payload <- data_service_json(url, TimeoutSeconds = TimeoutSeconds)
+  payload <- oed_qualityinfo_service_json(url, timeout_seconds = timeout_seconds)
   industries <- payload$NaicsCode
   if (!is.data.frame(industries) || !all(c("naicscode", "naicstitle") %in% names(industries))) {
     oed_abort(
@@ -165,33 +116,33 @@ data_iprofile_industries <- function(config, area_row, TimeoutSeconds = 60) {
     dplyr::distinct(dplyr::across(dplyr::all_of("industry_code")), .keep_all = TRUE)
 }
 
-data_iprofile_catalog <- function(PageUrl,
-                                  Geographies = "Oregon",
-                                  Industries = "000000",
-                                  TimeoutSeconds = 60) {
-  config <- data_interactive_page_config(PageUrl, TimeoutSeconds = TimeoutSeconds)
-  areas <- data_iprofile_areas(config, TimeoutSeconds = TimeoutSeconds)
+data_iprofile_catalog <- function(page_url,
+                                  geographies = "Oregon",
+                                  industries = "000000",
+                                  timeout_seconds = 60) {
+  config <- data_interactive_page_config(page_url, timeout_seconds = timeout_seconds)
+  areas <- data_iprofile_areas(config, timeout_seconds = timeout_seconds)
   selected_areas <- data_match_interactive_options(
-    Geographies,
+    geographies,
     areas,
     code_col = "area_code",
     label_col = "geography",
-    argument = "Geographies"
+    argument = "geographies"
   )
 
   plans <- lapply(seq_len(nrow(selected_areas)), function(index) {
     area <- selected_areas[index, , drop = FALSE]
-    industries <- data_iprofile_industries(
+    available_industries <- data_iprofile_industries(
       config,
       area,
-      TimeoutSeconds = TimeoutSeconds
+      timeout_seconds = timeout_seconds
     )
     selected_industries <- data_match_interactive_options(
-      Industries,
       industries,
+      available_industries,
       code_col = "industry_code",
       label_col = "industry",
-      argument = "Industries"
+      argument = "industries"
     )
     industry_codes <- paste(selected_industries$industry_code, collapse = ",")
     industry_labels <- paste(selected_industries$industry, collapse = ", ")
@@ -213,7 +164,7 @@ data_iprofile_catalog <- function(PageUrl,
       industry_codes = industry_codes,
       industry_labels = industry_labels,
       request_signature = oed_hash(c(
-        "OED_IProfile", PageUrl, area$area_code, industry_codes
+        "industry_profiles", page_url, area$area_code, industry_codes
       ))
     )
   })
@@ -231,13 +182,13 @@ data_business_ownership_lookup <- function() {
   )
 }
 
-data_business_areas <- function(Geographies) {
-  values <- as.character(Geographies)
+data_business_areas <- function(geographies) {
+  values <- as.character(geographies)
   if (length(values) == 0L || anyNA(values) || any(!nzchar(stringr::str_squish(values)))) {
     oed_abort(
       "oed_invalid_input",
-      "Geographies must contain Oregon or QualityInfo 10-digit area codes.",
-      argument = "Geographies",
+      "geographies must contain Oregon or QualityInfo 10-digit area codes.",
+      argument = "geographies",
       invalid_values = values
     )
   }
@@ -250,15 +201,15 @@ data_business_areas <- function(Geographies) {
     oed_abort(
       "oed_invalid_input",
       paste0(
-        "Invalid Business List Geographies: ", paste(invalid, collapse = ", "),
+        "Invalid Business List geographies: ", paste(invalid, collapse = ", "),
         ". Use Oregon or QualityInfo 10-digit area codes."
       ),
-      argument = "Geographies",
+      argument = "geographies",
       invalid_values = invalid
     )
   }
 
-  labels <- names(Geographies)
+  labels <- names(geographies)
   if (is.null(labels)) labels <- rep("", length(values))
   codes <- ifelse(is_oregon, "4101000000", values)
   labels[is_oregon] <- "Oregon"
@@ -268,66 +219,66 @@ data_business_areas <- function(Geographies) {
     dplyr::distinct(dplyr::across(dplyr::all_of("area_code")), .keep_all = TRUE)
 }
 
-data_business_catalog <- function(PageUrl,
-                                  Name = NULL,
-                                  Geographies = "Oregon",
-                                  NAICS = NULL,
-                                  Ownership = "All Ownerships",
-                                  MaxRows = 35000L,
-                                  TimeoutSeconds = 60) {
-  if (length(Name) > 1L || anyNA(Name)) {
+data_business_catalog <- function(page_url,
+                                  name = NULL,
+                                  geographies = "Oregon",
+                                  naics = NULL,
+                                  ownership = "All Ownerships",
+                                  max_rows = 35000L,
+                                  timeout_seconds = 60) {
+  if (length(name) > 1L || anyNA(name)) {
     oed_abort(
       "oed_invalid_input",
-      "Name must be NULL or one non-missing search string.",
-      argument = "Name",
-      invalid_values = as.character(Name)
+      "name must be NULL or one non-missing search string.",
+      argument = "name",
+      invalid_values = as.character(name)
     )
   }
-  Name <- if (is.null(Name)) "" else stringr::str_squish(as.character(Name))
+  name <- if (is.null(name)) "" else stringr::str_squish(as.character(name))
 
-  MaxRows <- suppressWarnings(as.integer(MaxRows))
-  if (length(MaxRows) != 1L || is.na(MaxRows) || MaxRows < 1L || MaxRows > 35000L) {
+  max_rows <- suppressWarnings(as.integer(max_rows))
+  if (length(max_rows) != 1L || is.na(max_rows) || max_rows < 1L || max_rows > 35000L) {
     oed_abort(
       "oed_invalid_input",
-      "MaxRows must be one integer from 1 through the QualityInfo limit of 35000.",
-      argument = "MaxRows",
-      invalid_values = as.character(MaxRows)
+      "max_rows must be one integer from 1 through the QualityInfo limit of 35000.",
+      argument = "max_rows",
+      invalid_values = as.character(max_rows)
     )
   }
 
   ownership_row <- data_match_interactive_options(
-    Ownership,
+    ownership,
     data_business_ownership_lookup(),
     code_col = "ownership_code",
     label_col = "ownership",
-    argument = "Ownership"
+    argument = "ownership"
   )
   if (nrow(ownership_row) != 1L) {
     oed_abort(
       "oed_invalid_input",
-      "Ownership must select exactly one ownership category.",
-      argument = "Ownership",
-      invalid_values = as.character(Ownership)
+      "ownership must select exactly one ownership category.",
+      argument = "ownership",
+      invalid_values = as.character(ownership)
     )
   }
 
-  if (is.null(NAICS)) {
+  if (is.null(naics)) {
     naics <- character()
   } else {
-    naics <- stringr::str_squish(as.character(NAICS))
+    naics <- stringr::str_squish(as.character(naics))
     invalid <- !stringr::str_detect(naics, "^[0-9]{2,6}$")
     if (any(invalid)) {
       oed_abort(
         "oed_invalid_input",
         paste0("NAICS values must contain two to six digits. Invalid: ", paste(naics[invalid], collapse = ", ")),
-        argument = "NAICS",
+        argument = "naics",
         invalid_values = naics[invalid]
       )
     }
   }
 
-  areas <- data_business_areas(Geographies)
-  config <- data_interactive_page_config(PageUrl, TimeoutSeconds = TimeoutSeconds)
+  areas <- data_business_areas(geographies)
+  config <- data_interactive_page_config(page_url, timeout_seconds = timeout_seconds)
   sector_code <- if (length(naics) == 1L && nchar(naics) == 2L) naics else ""
   industry_codes <- if (length(naics) == 0L || nzchar(sector_code)) "" else paste(naics, collapse = ",")
   industry_label <- if (length(naics) == 0L) "All Industries" else paste0("NAICS ", paste(naics, collapse = ", "))
@@ -339,7 +290,7 @@ data_business_catalog <- function(PageUrl,
       config$report_xlsx_url,
       list(
         nametype = "",
-        name = Name,
+        name = name,
         areas = area$area_code,
         areatext = area$geography,
         seccode = sector_code,
@@ -348,7 +299,7 @@ data_business_catalog <- function(PageUrl,
         indtitles = industry_label,
         ownership = ownership_row$ownership_code,
         owntitle = ownership_row$ownership,
-        limit = as.character(MaxRows),
+        limit = as.character(max_rows),
         webcontext = "/o/qi-datatool-indlookup-portlet"
       )
     )
@@ -360,66 +311,17 @@ data_business_catalog <- function(PageUrl,
       request_type = "interactive",
       geography = area$geography,
       area_code = area$area_code,
-      name_filter = Name,
+      name_filter = name,
       naics_filter = if (length(naics) == 0L) NA_character_ else paste(naics, collapse = ","),
       ownership = ownership_row$ownership,
       ownership_code = ownership_row$ownership_code,
-      max_rows = MaxRows,
+      max_rows = max_rows,
       request_signature = oed_hash(c(
-        "OED_Businesses", PageUrl, area$area_code, Name, naics,
-        ownership_row$ownership_code, MaxRows
+        "businesses", page_url, area$area_code, name, naics,
+        ownership_row$ownership_code, max_rows
       ))
     )
   })
 
   dplyr::bind_rows(plans)
-}
-
-data_interactive_download_one <- function(download_url,
-                                          destination_path,
-                                          PageUrl,
-                                          Overwrite = FALSE,
-                                          TimeoutSeconds = 60) {
-  dir.create(dirname(destination_path), recursive = TRUE, showWarnings = FALSE)
-  if (file.exists(destination_path) && !isTRUE(Overwrite)) {
-    if (!data_is_xlsx(destination_path)) {
-      oed_abort(
-        "oed_cache_corrupt",
-        paste0("Existing interactive workbook is invalid: ", destination_path),
-        path = destination_path
-      )
-    }
-    return(destination_path)
-  }
-
-  cookie_file <- tempfile(fileext = ".cookies")
-  on.exit(unlink(cookie_file, force = TRUE), add = TRUE)
-  landing_request <- httr2::request(PageUrl) |>
-    httr2::req_user_agent(oed_user_agent()) |>
-    httr2::req_options(cookiejar = cookie_file, cookiefile = cookie_file)
-  oed_request_perform(
-    landing_request,
-    timeout_seconds = TimeoutSeconds
-  )
-
-  report_request <- httr2::request(download_url) |>
-    httr2::req_headers(
-      Referer = PageUrl,
-      Accept = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,*/*"
-    ) |>
-    httr2::req_user_agent(oed_user_agent()) |>
-    httr2::req_options(cookiejar = cookie_file, cookiefile = cookie_file)
-
-  oed_atomic_replace(
-    destination_path,
-    writer = function(path) {
-      oed_request_perform(
-        report_request,
-        path = path,
-        timeout_seconds = TimeoutSeconds
-      )
-    },
-    validator = data_is_xlsx
-  )
-  destination_path
 }

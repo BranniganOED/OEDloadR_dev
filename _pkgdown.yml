@@ -13,18 +13,18 @@ navbar:
 reference:
   - title: Acquire data
     contents:
-      - OED_LAUS_Table
-      - OED_QCEW_Table
-      - OED_Data
-      - OED_IProfile
-      - OED_Businesses
+      - oed_laus
+      - oed_qcew
+      - oed_data
+      - oed_industry_profiles
+      - oed_businesses
   - title: Discover and inspect
     contents:
-      - OED_LAUS_Options
-      - OED_QCEW_Options
-      - OED_Diagnostics
-      - OED_Failures
-      - OED_NAICS_Availability
+      - oed_laus_options
+      - oed_qcew_options
+      - oed_diagnostics
+      - oed_failures
+      - oed_source_metadata
 
 articles:
   - title: Start here
@@ -36,5 +36,3 @@ articles:
     contents:
       - offline-cache
       - troubleshooting
-      - performance
-      - lifecycle-compatibility

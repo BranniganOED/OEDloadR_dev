@@ -26,7 +26,7 @@ data_table_from_header <- function(raw_mat, header_row) {
     raw_mat[seq.int(header_row + 1L, nrow(raw_mat)), seq_len(last_col), drop = FALSE]
   }
   data <- tibble::as_tibble(body, .name_repair = "minimal")
-  names(data) <- data_clean_names(header)
+  names(data) <- oed_clean_names(header)
   data |>
     dplyr::mutate(dplyr::across(dplyr::everything(), as.character)) |>
     dplyr::filter(!dplyr::if_all(
@@ -49,8 +49,8 @@ data_read_interactive_raw <- function(path, sheet) {
   raw_mat
 }
 
-iprofile_parse_matrix <- function(raw_mat, path, sheet, meta = NULL, Clean = TRUE) {
-  if (!isTRUE(Clean)) {
+iprofile_parse_matrix <- function(raw_mat, path, sheet, meta = NULL, clean = TRUE) {
+  if (!isTRUE(clean)) {
     data <- tibble::as_tibble(raw_mat, .name_repair = "minimal")
     names(data) <- paste0("col_", seq_len(ncol(data)))
     data <- data_add_metadata(data, path, sheet, meta)
@@ -144,8 +144,8 @@ iprofile_parse_matrix <- function(raw_mat, path, sheet, meta = NULL, Clean = TRU
   data
 }
 
-business_parse_matrix <- function(raw_mat, path, sheet, meta = NULL, Clean = TRUE) {
-  if (!isTRUE(Clean)) {
+business_parse_matrix <- function(raw_mat, path, sheet, meta = NULL, clean = TRUE) {
+  if (!isTRUE(clean)) {
     data <- tibble::as_tibble(raw_mat, .name_repair = "minimal")
     names(data) <- paste0("col_", seq_len(ncol(data)))
     return(data_add_metadata(data, path, sheet, meta))
@@ -195,61 +195,27 @@ business_parse_matrix <- function(raw_mat, path, sheet, meta = NULL, Clean = TRU
   data
 }
 
-data_read_specialized_workbooks <- function(Paths,
-                                             Sheets = NULL,
-                                             Clean = TRUE,
+data_read_specialized_workbooks <- function(paths,
+                                             sheets = NULL,
+                                             clean = TRUE,
                                              file_catalog = NULL,
                                              parser) {
-  results <- lapply(Paths, function(path) {
-    if (!file.exists(path)) stop("File not found: ", path, call. = FALSE)
-    if (!data_is_xlsx(path)) {
-      oed_abort(
-        "oed_invalid_workbook",
-        paste0("File is not an xlsx workbook: ", path),
-        path = path
-      )
-    }
-    workbook_sheets <- readxl::excel_sheets(path)
-    selected_sheets <- data_or(Sheets, workbook_sheets)
-    missing_sheets <- setdiff(selected_sheets, workbook_sheets)
-    if (length(missing_sheets) > 0L) {
-      oed_abort(
-        "oed_invalid_input",
-        paste0("Workbook sheets not found: ", paste(missing_sheets, collapse = ", ")),
-        path = path,
-        invalid_values = missing_sheets
-      )
-    }
+  results <- oed_map_workbooks(paths, function(path, workbook_sheets) {
+    selected_sheets <- oed_validate_requested_sheets(
+      workbook_sheets,
+      oed_or(sheets, workbook_sheets),
+      path
+    )
     meta <- data_metadata_for_path(path, file_catalog)
-    dplyr::bind_rows(lapply(selected_sheets, function(sheet) {
+    dplyr::bind_rows(oed_map_workbook_sheets(selected_sheets, function(sheet) {
       parser(
         data_read_interactive_raw(path, sheet),
         path = path,
         sheet = sheet,
         meta = meta,
-        Clean = Clean
+         clean = clean
       )
     }))
   })
   dplyr::bind_rows(results)
-}
-
-iprofile_read_workbooks <- function(Paths, Sheets = NULL, Clean = TRUE, file_catalog = NULL) {
-  data_read_specialized_workbooks(
-    Paths,
-    Sheets = Sheets,
-    Clean = Clean,
-    file_catalog = file_catalog,
-    parser = iprofile_parse_matrix
-  )
-}
-
-business_read_workbooks <- function(Paths, Sheets = NULL, Clean = TRUE, file_catalog = NULL) {
-  data_read_specialized_workbooks(
-    Paths,
-    Sheets = Sheets,
-    Clean = Clean,
-    file_catalog = file_catalog,
-    parser = business_parse_matrix
-  )
 }

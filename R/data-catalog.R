@@ -18,16 +18,6 @@ data_title_family_key <- function(x) {
     data_title_key()
 }
 
-data_html_decode <- function(x) {
-  x |>
-    str_replace_all("&amp;", "&") |>
-    str_replace_all("&nbsp;", " ") |>
-    str_replace_all("&#39;", "'") |>
-    str_replace_all("&quot;", "\"") |>
-    str_replace_all("\\s+", " ") |>
-    stringr::str_squish()
-}
-
 oed_data_category_lookup <- function() {
   tibble::tibble(
     category_key = c(
@@ -245,14 +235,14 @@ oed_data_catalog <- function() {
     arrange(.data$category, .data$geography)
 }
 
-data_resolve_categories <- function(Category) {
-  if (is.null(Category)) {
+data_resolve_categories <- function(category) {
+  if (is.null(category)) {
     return(oed_data_category_lookup()$category_key)
   }
 
   lookup <- oed_data_category_lookup()
 
-  resolved <- vapply(Category, function(value) {
+  resolved <- vapply(category, function(value) {
     key <- data_title_key(value)
     hits <- lookup$category_key[vapply(seq_len(nrow(lookup)), function(i) {
       key %in% data_title_key(c(lookup$category_key[i], lookup$category[i], lookup$aliases[[i]]))
@@ -260,8 +250,8 @@ data_resolve_categories <- function(Category) {
 
     if (length(hits) == 0) {
       stop(
-        "No matching OED_Data category for: ", value,
-        ". Use OED_Data(List = TRUE) to see available categories.",
+        "No matching data category for: ", value,
+        ". Use oed_catalog() to see available categories.",
         call. = FALSE
       )
     }
@@ -272,14 +262,14 @@ data_resolve_categories <- function(Category) {
   unique(resolved)
 }
 
-data_resolve_geographies <- function(Geographies) {
-  if (is.null(Geographies)) {
+data_resolve_geographies <- function(geographies) {
+  if (is.null(geographies)) {
     return(oed_data_geography_aliases()$geography)
   }
 
   lookup <- oed_data_geography_aliases()
 
-  resolved <- lapply(Geographies, function(value) {
+  resolved <- lapply(geographies, function(value) {
     key <- data_title_key(value)
     hits <- lookup$geography[vapply(seq_len(nrow(lookup)), function(i) {
       key %in% data_title_key(c(lookup$geography[i], lookup$aliases[[i]]))
@@ -287,8 +277,8 @@ data_resolve_geographies <- function(Geographies) {
 
     if (length(hits) == 0) {
       stop(
-        "No matching OED_Data geography for: ", value,
-        ". Use OED_Data(List = TRUE) to see available geographies.",
+        "No matching data geography for: ", value,
+        ". Use oed_catalog() to see available geographies.",
         call. = FALSE
       )
     }
@@ -299,9 +289,9 @@ data_resolve_geographies <- function(Geographies) {
   unique(unlist(resolved, use.names = FALSE))
 }
 
-data_select_catalog <- function(catalog, Category = NULL, Geographies = NULL) {
-  category_keys <- data_resolve_categories(Category)
-  geography_keys <- data_resolve_geographies(Geographies)
+data_select_catalog <- function(catalog, category = NULL, geographies = NULL) {
+  category_keys <- data_resolve_categories(category)
+  geography_keys <- data_resolve_geographies(geographies)
 
   selected <- catalog |>
     filter(
@@ -311,44 +301,14 @@ data_select_catalog <- function(catalog, Category = NULL, Geographies = NULL) {
 
   if (nrow(selected) == 0) {
     stop(
-      "No OED_Data files match the requested Category and Geographies. ",
-      "Use OED_Data(List = TRUE) to inspect available combinations.",
+      "No data files match the requested category and geographies. ",
+      "Use oed_catalog() to inspect available combinations.",
       call. = FALSE
     )
   }
 
   selected |>
     arrange(.data$category, .data$geography)
-}
-
-data_url_absolute <- function(href, base_url) {
-  href <- stringr::str_squish(as.character(href))
-  href <- data_html_decode(href)
-
-  if (stringr::str_detect(href, "^https?://")) {
-    url <- href
-  } else if (stringr::str_starts(href, "//")) {
-    url <- paste0("https:", href)
-  } else {
-    base_root <- stringr::str_match(
-      base_url,
-      "^(https?://[^/]+)"
-    )[, 2]
-
-    if (stringr::str_starts(href, "/")) {
-      url <- paste0(base_root, href)
-    } else {
-      base_dir <- stringr::str_replace(
-        base_url,
-        "/[^/]*$",
-        "/"
-      )
-
-      url <- paste0(base_dir, href)
-    }
-  }
-
-  unname(gsub(" ", "%20", url, fixed = TRUE))
 }
 
 data_extract_links <- function(html, base_url) {
@@ -362,10 +322,10 @@ data_extract_links <- function(html, base_url) {
   }
 
   tibble::tibble(
-    download_url = vapply(matches[, 2], data_url_absolute, character(1), base_url = base_url),
+    download_url = vapply(matches[, 2], oed_absolute_url, character(1), base_url = base_url),
     data_link_label = matches[, 3] |>
       str_replace_all("<[^>]+>", " ") |>
-      data_html_decode()
+      oed_html_decode()
   ) |>
     filter(nzchar(.data$download_url)) |>
     dplyr::distinct(dplyr::across(dplyr::all_of(c("download_url", "data_link_label"))), .keep_all = TRUE)
@@ -420,13 +380,13 @@ data_match_catalog_links <- function(catalog, links) {
   exact
 }
 
-data_page_catalog <- function(DataUrl = "https://www.qualityinfo.org/data") {
-  html <- request(DataUrl) |>
+data_page_catalog <- function(data_url = "https://www.qualityinfo.org/data") {
+  html <- request(data_url) |>
     req_user_agent("Mozilla/5.0") |>
     oed_request_perform() |>
     httr2::resp_body_string()
 
-  links <- data_extract_links(html, DataUrl)
+  links <- data_extract_links(html, data_url)
   data_match_catalog_links(oed_data_catalog(), links)
 }
 

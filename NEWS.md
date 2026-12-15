@@ -1,3 +1,22 @@
+# OEDloadR 0.3.0
+
+- Added `oed_ces()` and `oed_ces_options()` for Current Employment Statistics,
+  using the shared request, plan, cache, acquisition, parsing, diagnostics, and
+  result contracts.
+- Replaced the `OED_*` API with consistently named `oed_*` loaders and removed
+  compatibility aliases.
+- Added canonical request, source specification, plan, lifecycle transition,
+  acquisition, parsing, and result contracts shared by every source.
+- Consolidated cache resolution, request limits, manifests, downloads, parse
+  failures, diagnostics, Excel validation, filename cleaning, and HTTP retry
+  behavior into single implementations.
+- Routed local and downloaded workbooks through the same parsing and
+  finalization pipeline.
+- Standardized result inspection through `oed_plan()`, `oed_diagnostics()`,
+  `oed_failures()`, and `oed_source_metadata()`.
+- Added GitHub Actions checks for the R/platform matrix, lint, spelling, and
+  coverage, with deterministic tests remaining network-free.
+
 # OEDloadR 0.2.0
 
 - Represented the documented October 2025 LAUS source gap with explicit numeric
